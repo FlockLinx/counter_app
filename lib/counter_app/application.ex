@@ -11,7 +11,8 @@ defmodule CounterApp.Application do
     children = [
       # Starts a worker by calling: CounterApp.Worker.start_link(arg)
       # {CounterApp.Worker, arg}
-      {CounterApp.Counter, 0},
+      {Registry, keys: :unique, name: CounterApp.CounterRegistry},
+      {CounterApp.ShardedSupervisor, 100},
       CounterApp.TaskManager,
       CounterApp.Web.ApiSupervisor
     ]

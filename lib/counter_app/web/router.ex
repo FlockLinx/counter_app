@@ -47,7 +47,7 @@ defmodule CounterApp.Web.Router do
     send_json(conn, 200, stats)
   end
 
-    get "/tasks/:user" do
+  get "/tasks/:user" do
     case CounterApp.TaskManager.get_user_tasks(user) do
       {:ok, tasks, stats} ->
         send_json(conn, 200, %{user: user, tasks: tasks, stats: stats})
@@ -58,37 +58,24 @@ defmodule CounterApp.Web.Router do
   end
 
   # Task Manager routes
-  post "/tasks/:user" do
-    IO.inspect("=== DEBUG ===", label: "DEBUG START")
-    IO.inspect(conn.body_params, label: "BODY_PARAMS")
-    IO.inspect(conn.req_headers, label: "HEADERS")
+  post "/tasks/:user_id" do
+    IO.inspect(conn.body_params, label: "DEBUG BODY_PARAMS")
+
+    user_id = String.to_integer(user_id)
 
     case conn.body_params do
-      %{"description" => description} when is_binary(description) ->
-        IO.inspect("Description received: #{description}", label: "DEBUG")
+      %{"description" => description} when is_binary(description) and description != "" ->
+        case CounterApp.TaskManager.add_task(user_id, String.trim(description)) do
+          {:ok, task_id} ->
+            CounterApp.Counter.increment_user(user_id)
+            send_json(conn, 201, %{task_id: task_id, status: "created", user_id: user_id})
 
-        # Remove espaços em branco e verifica se não está vazio
-        trimmed_description = String.trim(description)
-
-        if String.length(trimmed_description) > 0 do
-          case CounterApp.TaskManager.add_task(user, trimmed_description) do
-            {:ok, task_id} ->
-              send_json(conn, 201, %{task_id: task_id, status: "created"})
-
-            _ ->
-              send_json(conn, 500, %{error: "Failed to create task"})
-          end
-        else
-          send_json(conn, 400, %{error: "Description cannot be empty"})
+          _ ->
+            send_json(conn, 500, %{error: "Failed to create task"})
         end
 
-      %{"description" => _} ->
-        IO.inspect("Falling to default case", label: "DEBUG")
-
-        send_json(conn, 400, %{error: "Description must be a string"})
-
       _ ->
-        send_json(conn, 400, %{error: "Description is required"})
+        send_json(conn, 400, %{error: "Description is required and must be a non-empty string"})
     end
   end
 
@@ -123,6 +110,33 @@ defmodule CounterApp.Web.Router do
       _ ->
         send_json(conn, 500, %{error: "Failed to delete user"})
     end
+  end
+
+  get "/users/:user_id/stats" do
+    user_id = String.to_integer(user_id)
+
+    case CounterApp.Counter.get_user_stats(user_id) do
+      stats when is_map(stats) -> send_json(conn, 200, stats)
+      _ -> send_json(conn, 500, %{error: "Could not fetch user stats"})
+    end
+  end
+
+  get "/debug/sharding" do
+    counters = Supervisor.which_children(CounterApp.ShardedSupervisor)
+
+    shard_info =
+      Enum.map(counters, fn {id, pid, _type, _modules} ->
+        %{
+          shard_id: id,
+          pid: inspect(pid),
+          alive: Process.alive?(pid)
+        }
+      end)
+
+    send_json(conn, 200, %{
+      total_shards: length(counters),
+      shards: shard_info
+    })
   end
 
   # Fallback route

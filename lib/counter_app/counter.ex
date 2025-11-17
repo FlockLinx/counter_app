@@ -1,32 +1,79 @@
 defmodule CounterApp.Counter do
   use GenServer
 
-  # API pública melhorada
-  def start_link(initial_value \\ 0) do
-    GenServer.start_link(__MODULE__, initial_value, name: __MODULE__)
+  def start_link(shard_id) do
+    GenServer.start_link(__MODULE__, 0, name: via_tuple(shard_id))
   end
 
+  # def start_link(initial_value \\ 0) do
+  #   GenServer.start_link(__MODULE__, initial_value, name: __MODULE__)
+  # end
+
   def current, do: GenServer.call(__MODULE__, :current)
-  # Mudamos para call para confirmar
+
+  def increment_user(user_id) do
+    shard_id = rem(user_id, 100)
+    GenServer.cast(via_tuple(shard_id), {:increment_user, user_id})
+  end
+
   def increment, do: GenServer.call(__MODULE__, :increment)
   def decrement, do: GenServer.call(__MODULE__, :decrement)
   def reset, do: GenServer.call(__MODULE__, :reset)
   def add(value), do: GenServer.call(__MODULE__, {:add, value})
   def stats, do: GenServer.call(__MODULE__, :stats)
 
-  # Nova funcionalidade: histórico de operações
   def history, do: GenServer.call(__MODULE__, :history)
 
-  # Callbacks do GenServer
+  def get_user_stats(user_id) do
+    shard_id = rem(user_id, 100)
+    GenServer.call(via_tuple(shard_id), {:get_user_stats, user_id})
+  end
+
+  defp via_tuple(shard_id) do
+    {:via, Registry, {CounterApp.CounterRegistry, shard_id}}
+  end
+
   @impl true
   def init(initial_value) do
-    {:ok,
-     %{
-       value: initial_value,
-       history: [],
-       total_operations: 0
-     }}
+    {:ok, %{total: initial_value, users: %{}}}
   end
+
+  @impl true
+  def handle_cast(:increment, %{total: total} = state) do
+    {:noreply, %{state | total: total + 1}}
+  end
+
+  @impl true
+  def handle_cast({:increment_user, user_id}, %{total: total, users: users} = state) do
+    user_count = Map.get(users, user_id, 0) + 1
+    new_users = Map.put(users, user_id, user_count)
+
+    {:noreply, %{state | total: total + 1, users: new_users}}
+  end
+
+  @impl true
+  def handle_call({:get_user_stats, user_id}, _from, %{users: users} = state) do
+    user_count = Map.get(users, user_id, 0)
+
+    stats = %{
+      user_id: user_id,
+      task_count: user_count,
+      shard_id: rem(user_id, 100),
+      total_users_in_shard: map_size(users)
+    }
+
+    {:reply, stats, state}
+  end
+
+  # @impl true
+  # def init(initial_value) do
+  #   {:ok,
+  #    %{
+  #      value: initial_value,
+  #      history: [],
+  #      total_operations: 0
+  #    }}
+  # end
 
   @impl true
   def handle_call(:current, _from, %{value: value} = state) do
