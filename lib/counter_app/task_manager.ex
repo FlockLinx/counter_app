@@ -31,7 +31,7 @@ defmodule CounterApp.TaskManager do
   end
 
   @impl true
-  def handle_call({:add_task, user, description}, _from, %{users: users} = state) do
+  def handle_call({:add_task, user_id, description}, _from, %{users: users} = state) do
     task_id = System.unique_integer([:positive])
 
     task = %{
@@ -41,17 +41,17 @@ defmodule CounterApp.TaskManager do
       created_at: DateTime.utc_now()
     }
 
-    user_tasks = Map.get(users, user, [])
+    user_tasks = Map.get(users, user_id, [])
     updated_user_tasks = [task | user_tasks]
-    updated_users = Map.put(users, user, updated_user_tasks)
+    updated_users = Map.put(users, user_id, updated_user_tasks)
 
-    CounterApp.Counter.increment()
+    CounterApp.Counter.increment_user(user_id)
 
     {:reply, {:ok, task_id}, %{state | users: updated_users}}
   end
 
-  def handle_call({:complete_task, user, task_id}, _from, %{users: users} = state) do
-    case Map.get(users, user, []) do
+  def handle_call({:complete_task, user_id, task_id}, _from, %{users: users} = state) do
+    case Map.get(users, user_id, []) do
       [] ->
         {:reply, {:error, :user_not_found}, state}
 
@@ -71,15 +71,15 @@ defmodule CounterApp.TaskManager do
                 if t.id == task_id, do: %{t | completed: true}, else: t
               end)
 
-            updated_users = Map.put(users, user, updated_tasks)
+            updated_users = Map.put(users, user_id, updated_tasks)
             {:reply, {:ok, :task_completed}, %{state | users: updated_users}}
         end
     end
   end
 
   @impl true
-  def handle_call({:get_user_tasks, user}, _from, %{users: users} = state) do
-    user_tasks = Map.get(users, user, [])
+  def handle_call({:get_user_tasks, user_id}, _from, %{users: users} = state) do
+    user_tasks = Map.get(users, user_id, [])
 
     stats = %{
       total: length(user_tasks),
@@ -93,9 +93,9 @@ defmodule CounterApp.TaskManager do
   @impl true
   def handle_call(:list_all_users, _from, %{users: users} = state) do
     user_stats =
-      Enum.map(users, fn {user, tasks} ->
+      Enum.map(users, fn {user_id, tasks} ->
         %{
-          user: user,
+          user_id: user_id,
           total_tasks: length(tasks),
           pending_tasks: Enum.count(tasks, &(!&1.completed)),
           completed_tasks: Enum.count(tasks, & &1.completed)
@@ -106,15 +106,14 @@ defmodule CounterApp.TaskManager do
   end
 
   @impl true
-  def handle_call({:delete_user, user}, _from, %{users: users} = state) do
-    user_task_count = length(Map.get(users, user, []))
+  def handle_call({:delete_user, user_id}, _from, %{users: users} = state) do
+    user_task_count = length(Map.get(users, user_id, []))
 
-    # Remove múltiplas vezes do contador
     if user_task_count > 0 do
-      CounterApp.Counter.add(-user_task_count)
+      IO.puts("Usuário #{user_id} deletado com #{user_task_count} tarefas")
     end
 
-    updated_users = Map.delete(users, user)
+    updated_users = Map.delete(users, user_id)
     {:reply, {:ok, :user_deleted}, %{state | users: updated_users}}
   end
 end
